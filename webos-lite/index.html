@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="theme-color" content="#101522">
+  <title>Filen Lite</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand"><img src="icon.png" alt=""><span>filen</span><small>LITE</small></div>
+    <div id="crumbs" aria-label="Current folder"></div>
+    <button id="signout" class="quiet hidden">Sign out</button>
+  </header>
+  <main>
+    <section id="login" class="login-panel">
+      <h1>Your files, on the big screen.</h1>
+      <p>Sign in to browse your encrypted Filen drive.</p>
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <label id="code-label" for="code" class="hidden">Authenticator or recovery code</label>
+        <input id="code" class="hidden" autocomplete="one-time-code">
+        <button id="login-button" type="submit">Sign in</button>
+      </form>
+      <p class="hint">Use the arrow keys to move focus and OK to select. Your credentials are not saved.</p>
+    </section>
+    <section id="drive" class="hidden">
+      <div id="status" role="status"></div>
+      <div id="items" class="items" aria-label="Files and folders"></div>
+    </section>
+    <section id="viewer" class="viewer hidden">
+      <div class="viewer-head"><button id="close-viewer">Back to files</button><span id="viewer-title"></span></div>
+      <div id="photo-stage" class="hidden"><img id="photo" alt="Photo preview"></div>
+      <video id="video" class="hidden" controls playsinline></video>
+      <audio id="audio" class="hidden" controls></audio>
+      <p id="viewer-status"></p>
+    </section>
+  </main>
+  <footer><span id="footnote">Private by design. Files are decrypted on this device.</span><span>BACK: return</span></footer>
+  <script src="app.js"></script>
+</body>
+</html>
