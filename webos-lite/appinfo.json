@@ -1,0 +1,11 @@
+{
+  "id": "com.filen.lite",
+  "version": "1.0.0",
+  "vendor": "Filen",
+  "type": "web",
+  "main": "index.html",
+  "title": "Filen Lite",
+  "requiredACG": [],
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png"
+}
