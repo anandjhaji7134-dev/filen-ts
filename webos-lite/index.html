@@ -39,6 +39,19 @@
       <audio id="audio" class="hidden" controls></audio>
       <p id="viewer-status"></p>
     </section>
+    <section id="cloud-player" class="cloud-player hidden">
+      <div class="viewer-head"><button id="cloud-back">Exit cloud session</button><span id="cloud-title"></span></div>
+      <div id="cloud-setup" class="cloud-setup">
+        <p>Run the Cloud PSP session workflow for this file, then connect to its protected stream.</p>
+        <label for="cloud-url">Cloud Runner secure WebSocket URL</label>
+        <input id="cloud-url" type="url" placeholder="wss://your-runner.example/stream">
+        <label for="cloud-token">Cloud session token</label>
+        <input id="cloud-token" type="password" autocomplete="off">
+        <button id="cloud-connect">Play in Cloud (PPSSPP)</button>
+      </div>
+      <img id="cloud-frame" class="hidden" alt="Cloud PSP video stream">
+      <p id="cloud-status" role="status"></p>
+    </section>
   </main>
   <footer><span id="footnote">Private by design. Files are decrypted on this device.</span><span>BACK: return</span></footer>
   <script src="app.js"></script>

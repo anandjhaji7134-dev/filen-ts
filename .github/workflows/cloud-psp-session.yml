@@ -1,0 +1,137 @@
+name: Cloud PSP Session
+
+on:
+  workflow_dispatch:
+    inputs:
+      folder_uuid:
+        description: Filen folder UUID containing the game file
+        required: true
+        type: string
+      file_uuid:
+        description: Filen ISO or CSO file UUID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-psp-${{ github.repository }}-${{ inputs.file_uuid }}
+  cancel-in-progress: false
+
+jobs:
+  stream:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out runner
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+
+      - name: Install display, audio, and tunnel tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ca-certificates curl ffmpeg gnupg libfuse2 pulseaudio pulseaudio-utils xvfb x11-utils
+          curl --fail --silent --show-error https://pkg.cloudflare.com/cloudflare-main.gpg |
+            sudo gpg --dearmor --yes -o /usr/share/keyrings/cloudflare-main.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared jammy main" |
+            sudo tee /etc/apt/sources.list.d/cloudflared.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install --yes cloudflared
+
+      - name: Install verified PPSSPP AppImage
+        env:
+          PPSSPP_URL: https://github.com/hrydgard/ppsspp/releases/download/v2.0.2/PPSSPP-v2.0.2-anylinux-x86_64.AppImage
+          PPSSPP_SHA256: 39c8fbfa9f36794d92f674213e02c5c5ba3a3accab1cb72c6c7c1eb4f2887298
+        run: |
+          curl --fail --location --silent --show-error "$PPSSPP_URL" -o "$RUNNER_TEMP/PPSSPP.AppImage"
+          echo "$PPSSPP_SHA256  $RUNNER_TEMP/PPSSPP.AppImage" | sha256sum --check -
+          chmod 755 "$RUNNER_TEMP/PPSSPP.AppImage"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/PPSSPP.AppImage" --version
+
+      - name: Start virtual display, audio sink, and gamepad device
+        run: |
+          sudo modprobe uinput
+          test -c /dev/uinput
+          sudo chmod a+rw /dev/uinput
+          Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >"$RUNNER_TEMP/xvfb.log" 2>&1 &
+          echo "$!" >"$RUNNER_TEMP/xvfb.pid"
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=psp_audio
+          pactl set-default-sink psp_audio
+          for attempt in $(seq 1 20); do
+            if xdpyinfo -display :99 >/dev/null 2>&1 && pactl list short sources | grep -q 'psp_audio.monitor'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::The virtual display or audio sink did not become ready."
+          exit 1
+
+      - name: Start authenticated cloud session
+        env:
+          FILEN_EMAIL: ${{ secrets.FILEN_EMAIL }}
+          FILEN_PASSWORD: ${{ secrets.FILEN_PASSWORD }}
+          FILEN_TWO_FACTOR_CODE: ${{ secrets.FILEN_TWO_FACTOR_CODE }}
+          FILEN_FOLDER_UUID: ${{ inputs.folder_uuid }}
+          FILEN_FILE_UUID: ${{ inputs.file_uuid }}
+          CLOUD_PSP_SESSION_TOKEN: ${{ secrets.CLOUD_PSP_SESSION_TOKEN }}
+          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          CLOUD_PSP_PUBLIC_URL: ${{ vars.CLOUD_PSP_PUBLIC_URL }}
+          PPSSPP_BIN: ${{ runner.temp }}/PPSSPP.AppImage
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          DISPLAY: ":99"
+        run: |
+          set -euo pipefail
+          if [[ -z "$FILEN_EMAIL" || -z "$FILEN_PASSWORD" || -z "$CLOUD_PSP_SESSION_TOKEN" || -z "$CLOUDFLARE_TUNNEL_TOKEN" ]]; then
+            echo "::error::Configure FILEN_EMAIL, FILEN_PASSWORD, CLOUD_PSP_SESSION_TOKEN, and CLOUDFLARE_TUNNEL_TOKEN repository secrets."
+            exit 1
+          fi
+          if [[ ! "$CLOUD_PSP_PUBLIC_URL" =~ ^https://[A-Za-z0-9.-]+$ ]]; then
+            echo "::error::Set the CLOUD_PSP_PUBLIC_URL repository variable to the HTTPS hostname routed to localhost:8080 by the named tunnel."
+            exit 1
+          fi
+          node cloud-psp-runner/server.js >"$RUNNER_TEMP/cloud-psp.log" 2>&1 &
+          server_pid=$!
+          cloudflared tunnel --no-autoupdate run --token "$CLOUDFLARE_TUNNEL_TOKEN" >"$RUNNER_TEMP/cloudflared.log" 2>&1 &
+          tunnel_pid=$!
+          cleanup() {
+            kill -TERM "$server_pid" "$tunnel_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+            wait "$tunnel_pid" 2>/dev/null || true
+            pulseaudio --kill 2>/dev/null || true
+            kill "$(cat "$RUNNER_TEMP/xvfb.pid")" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=false
+          for attempt in $(seq 1 180); do
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/cloud-psp.log"
+              echo "::error::Cloud PSP runner exited before becoming ready."
+              exit 1
+            fi
+            health="$(curl --silent --fail http://127.0.0.1:8080/health || true)"
+            if [[ "$health" == *'"state":"ready"'* ]]; then
+              ready=true
+              break
+            fi
+            if [[ "$health" == *'"state":"error"'* ]]; then
+              cat "$RUNNER_TEMP/cloud-psp.log"
+              echo "::error::Cloud PSP startup failed."
+              exit 1
+            fi
+            sleep 5
+          done
+          if [[ "$ready" != true ]]; then
+            cat "$RUNNER_TEMP/cloud-psp.log"
+            echo "::error::Timed out waiting for Filen download and PPSSPP startup."
+            exit 1
+          fi
+          echo "Cloud PSP session is ready at wss://${CLOUD_PSP_PUBLIC_URL#https://}/stream"
+          echo "Open the selected ISO/CSO in Filen Lite and enter the configured CLOUD_PSP_SESSION_TOKEN."
+          echo "The session stays active until the TV app sends Back or this job reaches its six-hour limit."
+          wait "$server_pid"

@@ -10,6 +10,18 @@
   var PAGE_SIZE = 100;
   var mediaSource = null;
   var objectUrl = null;
+  var cloudSocket = null;
+  var cloudPollTimer = null;
+  var cloudAudioContext = null;
+  var cloudAudioProcessor = null;
+  var cloudAudioQueue = [];
+  var cloudAudioOffset = 0;
+  var cloudAudioBytes = 0;
+  var cloudImageUrl = null;
+  var cloudFile = null;
+  var cloudLastInput = "";
+  var cloudReady = false;
+  var cloudErrorReceived = false;
   var elements = {
     login: document.getElementById("login"), drive: document.getElementById("drive"),
     viewer: document.getElementById("viewer"), items: document.getElementById("items"),
@@ -248,6 +260,10 @@
     elements.items.focus();
   }
   function openFile(file) {
+    if (/\.(iso|cso)$/i.test(file.name)) {
+      openCloudSetup(file);
+      return;
+    }
     if (!file.key) { message("This item's encryption metadata could not be decrypted."); return; }
     show(elements.drive, false); show(elements.viewer, true);
     byId("viewer-title").textContent = file.name;
@@ -256,6 +272,214 @@
     if (mime.indexOf("image/") === 0) { previewPhoto(file); }
     else if (mime.indexOf("video/") === 0 || mime.indexOf("audio/") === 0) { playMedia(file, mime.indexOf("video/") === 0); }
     else { byId("viewer-status").textContent = "Preview is available for photos, video, and audio files."; }
+  }
+  function openCloudSetup(file) {
+    cloudFile = file;
+    show(elements.drive, false);
+    show(elements.viewer, false);
+    show(byId("cloud-player"), true);
+    show(byId("cloud-setup"), true);
+    show(byId("cloud-frame"), false);
+    byId("cloud-title").textContent = file.name;
+    byId("cloud-status").textContent = "Start the Cloud PSP session for this Filen file, then connect.";
+    byId("cloud-connect").focus();
+  }
+  function normalizeAxis(value) {
+    if (Math.abs(value) < 0.18) { return 0; }
+    return Math.max(-1, Math.min(1, value));
+  }
+  function gamepadPressed(button) {
+    return !!button && (button.pressed || button.value > 0.5);
+  }
+  function readCloudInput(pad) {
+    var axes = pad.axes || [];
+    return {
+      buttons: {
+        up: gamepadPressed(pad.buttons[12]), down: gamepadPressed(pad.buttons[13]),
+        left: gamepadPressed(pad.buttons[14]), right: gamepadPressed(pad.buttons[15]),
+        cross: gamepadPressed(pad.buttons[0]), circle: gamepadPressed(pad.buttons[1]),
+        square: gamepadPressed(pad.buttons[2]), triangle: gamepadPressed(pad.buttons[3]),
+        l: gamepadPressed(pad.buttons[4]), r: gamepadPressed(pad.buttons[5]),
+        select: gamepadPressed(pad.buttons[8]), start: gamepadPressed(pad.buttons[9])
+      },
+      axes: { x: normalizeAxis(Number(axes[0] || 0)), y: normalizeAxis(Number(axes[1] || 0)) }
+    };
+  }
+  function queueCloudAudio(bytes) {
+    var length = bytes.length - (bytes.length % 4), block, i;
+    if (!cloudAudioContext || !cloudAudioProcessor || !length) { return; }
+    block = new Float32Array(length / 2);
+    for (i = 0; i < length; i += 2) {
+      block[i / 2] = (bytes[i] | (bytes[i + 1] << 8));
+      if (block[i / 2] > 32767) { block[i / 2] -= 65536; }
+      block[i / 2] /= 32768;
+    }
+    cloudAudioQueue.push(block);
+    cloudAudioBytes += length;
+    while (cloudAudioBytes > 192000 && cloudAudioQueue.length > 1) {
+      cloudAudioBytes -= cloudAudioQueue.shift().byteLength;
+      cloudAudioOffset = 0;
+    }
+  }
+  function releaseCloudAudio() {
+    cloudAudioQueue = []; cloudAudioBytes = 0; cloudAudioOffset = 0;
+    if (cloudAudioProcessor) { cloudAudioProcessor.disconnect(); cloudAudioProcessor = null; }
+    if (cloudAudioContext) { cloudAudioContext.close(); cloudAudioContext = null; }
+  }
+  function startCloudAudio() {
+    var AudioContextType = window.AudioContext || window.webkitAudioContext;
+    var sink;
+    if (!AudioContextType) { throw new Error("Audio playback is not supported by this TV."); }
+    cloudAudioContext = new AudioContextType();
+    cloudAudioProcessor = cloudAudioContext.createScriptProcessor(1024, 0, 2);
+    cloudAudioProcessor.onaudioprocess = function (event) {
+      var left = event.outputBuffer.getChannelData(0), right = event.outputBuffer.getChannelData(1), i, block, sample;
+      for (i = 0; i < left.length; i++) {
+        if (!cloudAudioQueue.length) { left[i] = 0; right[i] = 0; continue; }
+        block = cloudAudioQueue[0];
+        sample = cloudAudioOffset;
+        left[i] = block[sample] || 0;
+        right[i] = block[sample + 1] || 0;
+        cloudAudioOffset += 2;
+        if (cloudAudioOffset >= block.length) {
+          cloudAudioQueue.shift();
+          cloudAudioBytes -= block.byteLength;
+          cloudAudioOffset = 0;
+        }
+      }
+    };
+    sink = cloudAudioContext.createGain();
+    cloudAudioProcessor.connect(sink);
+    sink.connect(cloudAudioContext.destination);
+    if (cloudAudioContext.resume) { cloudAudioContext.resume(); }
+  }
+  function pollCloudGamepad() {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : null;
+    var pad = null, value, index;
+    if (!cloudReady || !cloudSocket || cloudSocket.readyState !== 1) { return; }
+    if (pads) {
+      for (index = 0; index < pads.length; index++) {
+        if (pads[index] && pads[index].connected !== false) { pad = pads[index]; break; }
+      }
+    }
+    if (!pad) {
+      value = JSON.stringify({
+        buttons: { up: false, down: false, left: false, right: false, cross: false, circle: false, square: false, triangle: false, l: false, r: false, select: false, start: false },
+        axes: { x: 0, y: 0 }
+      });
+      if (value !== cloudLastInput) {
+        cloudSocket.send(JSON.stringify({ type: "input", state: JSON.parse(value) }));
+        cloudLastInput = value;
+      }
+      byId("cloud-status").textContent = "Waiting for a connected gamepad...";
+      return;
+    }
+    value = JSON.stringify(readCloudInput(pad));
+    if (value !== cloudLastInput) {
+      cloudSocket.send(JSON.stringify({ type: "input", state: JSON.parse(value) }));
+      cloudLastInput = value;
+    }
+  }
+  function connectCloud() {
+    var url = byId("cloud-url").value.replace(/^\s+|\s+$/g, "");
+    var token = byId("cloud-token").value.replace(/^\s+|\s+$/g, "");
+    var parsed;
+    if (!cloudFile || !/^[A-Za-z0-9._~-]{32,256}$/.test(token)) {
+      byId("cloud-status").textContent = "Enter the runner's secure session token (32-256 URL-safe characters).";
+      byId("cloud-token").focus();
+      return;
+    }
+    try { parsed = new URL(url); } catch (ignore) { parsed = null; }
+    if (!parsed || (parsed.protocol !== "wss:" && !(parsed.protocol === "ws:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1"))) || parsed.pathname !== "/stream" || parsed.search || parsed.hash) {
+      byId("cloud-status").textContent = "Enter a secure wss:// runner URL ending in /stream.";
+      byId("cloud-url").focus();
+      return;
+    }
+    try { startCloudAudio(); } catch (error) {
+      byId("cloud-status").textContent = error.message;
+      return;
+    }
+    byId("cloud-connect").disabled = true;
+    byId("cloud-status").textContent = "Connecting to Cloud Runner...";
+    cloudReady = false;
+    cloudLastInput = "";
+    cloudErrorReceived = false;
+    try { cloudSocket = new WebSocket(url, ["filen-psp", token]); }
+    catch (error) {
+      byId("cloud-connect").disabled = false;
+      byId("cloud-status").textContent = "Could not open the secure stream.";
+      return;
+    }
+    cloudSocket.binaryType = "arraybuffer";
+    cloudSocket.onopen = function () {
+      cloudSocket.send(JSON.stringify({ type: "hello", file_uuid: cloudFile.raw.uuid }));
+    };
+    cloudSocket.onmessage = function (event) {
+      var messageData, bytes, type;
+      if (typeof event.data === "string") {
+        try { messageData = JSON.parse(event.data); } catch (ignore) { messageData = {}; }
+        if (messageData.type === "ready") {
+          if (messageData.file_uuid !== cloudFile.raw.uuid) {
+            cloudErrorReceived = true;
+            byId("cloud-status").textContent = "The runner opened a different game file.";
+            cloudSocket.close();
+            return;
+          }
+          cloudReady = true;
+          show(byId("cloud-setup"), false);
+          show(byId("cloud-frame"), true);
+          byId("cloud-status").textContent = "Cloud PSP connected. Press Back to end the session.";
+          cloudPollTimer = window.setInterval(pollCloudGamepad, 33);
+        } else if (messageData.type === "error") {
+          cloudErrorReceived = true;
+          byId("cloud-status").textContent = messageData.message || "The Cloud Runner rejected this session.";
+        }
+        return;
+      }
+      bytes = new Uint8Array(event.data);
+      type = bytes[0];
+      if (type === 1 && bytes.length > 1) {
+        if (cloudImageUrl) { URL.revokeObjectURL(cloudImageUrl); }
+        cloudImageUrl = URL.createObjectURL(new Blob([bytes.subarray(1)], { type: "image/jpeg" }));
+        byId("cloud-frame").src = cloudImageUrl;
+      } else if (type === 2) {
+        queueCloudAudio(bytes.subarray(1));
+      }
+    };
+    cloudSocket.onerror = function () {
+      cloudErrorReceived = true;
+      byId("cloud-status").textContent = "Cloud stream connection failed. Check the URL, token, and active workflow.";
+    };
+    cloudSocket.onclose = function () {
+      cloudReady = false;
+      if (cloudPollTimer) { window.clearInterval(cloudPollTimer); cloudPollTimer = null; }
+      byId("cloud-connect").disabled = false;
+      releaseCloudAudio();
+      if (cloudImageUrl) { URL.revokeObjectURL(cloudImageUrl); cloudImageUrl = null; }
+      byId("cloud-frame").removeAttribute("src");
+      if (cloudFile) {
+        show(byId("cloud-setup"), true);
+        show(byId("cloud-frame"), false);
+        if (!cloudErrorReceived) { byId("cloud-status").textContent = "Cloud session ended."; }
+      }
+    };
+  }
+  function stopCloud() {
+    if (cloudPollTimer) { window.clearInterval(cloudPollTimer); cloudPollTimer = null; }
+    if (cloudSocket && cloudSocket.readyState === 1) {
+      try { cloudSocket.send(JSON.stringify({ type: "stop" })); } catch (ignore) {}
+      cloudSocket.close();
+    } else if (cloudSocket) { cloudSocket.close(); }
+    cloudSocket = null;
+    cloudReady = false;
+    cloudFile = null;
+    releaseCloudAudio();
+    if (cloudImageUrl) { URL.revokeObjectURL(cloudImageUrl); cloudImageUrl = null; }
+    byId("cloud-frame").removeAttribute("src");
+    byId("cloud-token").value = "";
+    show(byId("cloud-player"), false);
+    show(elements.drive, true);
+    elements.items.focus();
   }
   function previewPhoto(file) {
     if (file.size > 48 * 1024 * 1024) { byId("viewer-status").textContent = "Photo is larger than the 48 MB preview limit."; return; }
@@ -313,6 +537,7 @@
     });
   }
   function signOut() {
+    if (byId("cloud-player").className.indexOf("hidden") < 0) { stopCloud(); }
     closeViewer();
     session = null; folders = []; currentFiles = []; currentDirs = [];
     elements.email.value = ""; elements.password.value = ""; elements.code.value = "";
@@ -326,10 +551,13 @@
     signIn(code);
   };
   byId("close-viewer").onclick = closeViewer;
+  byId("cloud-connect").onclick = connectCloud;
+  byId("cloud-back").onclick = stopCloud;
   elements.signout.onclick = signOut;
   document.addEventListener("keydown", function (event) {
     var code = event.keyCode || event.which;
     if (code === 461 || code === 27 || (code === 8 && event.target.tagName !== "INPUT")) {
+      if (byId("cloud-player").className.indexOf("hidden") < 0) { event.preventDefault(); stopCloud(); return; }
       if (!elements.viewer.className.match(/\bhidden\b/)) { event.preventDefault(); closeViewer(); return; }
       if (folders.length > 1) {
         event.preventDefault(); folders.pop();
