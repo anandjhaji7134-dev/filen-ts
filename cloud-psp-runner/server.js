@@ -266,7 +266,7 @@ function sendText(socket, value) {
 
 function broadcastBinary(kind, data) {
   const socket = activeSocket;
-  if (!socket || socket.destroyed || !socket.helloAccepted || socket.writableLength > 2 * 1024 * 1024) return;
+  if (!socket || socket.destroyed || !socket.helloAccepted || socket.writableLength > 64 * 1024) return;
   socket.write(encodeWsFrame(2, Buffer.concat([Buffer.from([kind]), data])));
 }
 
@@ -370,9 +370,9 @@ function attachWsSocket(socket, head) {
 function startVideoCapture() {
   const ffmpeg = spawnChild("ffmpeg", [
     "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer",
-    "-f", "x11grab", "-framerate", "30", "-video_size", "1280x720",
+    "-f", "x11grab", "-framerate", "30", "-video_size", "960x544",
     "-i", process.env.DISPLAY || ":99.0",
-    "-vf", "scale=960:540", "-an", "-c:v", "mjpeg", "-q:v", "7",
+    "-an", "-c:v", "mjpeg", "-q:v", "7",
     "-f", "mjpeg", "pipe:1"
   ], { stdio: ["ignore", "pipe", "pipe"] });
   let pending = Buffer.alloc(0);
@@ -421,6 +421,10 @@ async function startRunner() {
   const session = await login();
   const gamePath = await downloadGame(session.apiKey, session.keys);
   await startInputBridge();
+  const configDir = path.join(os.homedir(), ".config", "PPSSPP", "PSP", "SYSTEM");
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, "ppsspp.ini"),
+    "[Graphics]\nAutoFrameSkip = True\nFrameSkip = 1\nInternalResolution = 1\n", { mode: 0o600 });
   const emulator = spawnChild(process.env.PPSSPP_BIN, ["--fullscreen", gamePath], {
     env: Object.assign({}, process.env, { LIBGL_ALWAYS_SOFTWARE: "1", PULSE_SINK: "psp_audio" })
   });

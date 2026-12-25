@@ -24,6 +24,7 @@ label { font-weight: bold; margin-top: 5px; }
 input { display: block; width: 100%; height: 60px; background: #1b2537; color: #fff; border: 2px solid #43516b; border-radius: 8px; padding: 12px 16px; margin: 8px 0 16px; }
 form button { margin-top: 16px; }
 .hint { font-size: 16px; }
+.login-error { min-height: 1.45em; margin: 8px 0; color: #ff9e9e; font-weight: bold; }
 #status { min-height: 32px; color: #bac8de; margin-bottom: 12px; }
 .items { display: flex; flex-wrap: wrap; align-content: flex-start; margin: -9px; }
 .item { flex: 0 0 calc(25% - 18px); min-width: 0; min-height: 120px; margin: 9px; border-radius: 12px; border: 2px solid #28354a; background: #192437; color: #f5f7fb; text-align: left; padding: 18px; cursor: pointer; }
@@ -38,7 +39,7 @@ form button { margin-top: 16px; }
 .cloud-setup { width: 100%; max-width: 720px; margin: auto; }
 .cloud-setup p { color: #b9c5d7; }
 #cloud-connect { margin-top: 12px; }
-#cloud-frame { width: 100%; height: calc(100% - 88px); object-fit: contain; background: #000; }
+#cloud-frame { width: 100%; height: calc(100% - 88px); object-fit: contain; image-rendering: auto; background: #000; }
 #cloud-status { color: #b9c5d7; }
 #photo-stage { flex: 1; min-height: 0; width: 100%; display: flex; justify-content: center; align-items: center; }
 #photo { max-width: 100%; max-height: 100%; object-fit: contain; }

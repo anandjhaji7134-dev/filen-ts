@@ -17,6 +17,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Check JavaScript syntax
+        run: |
+          node --check webos-lite/app.js
+          node --test webos-lite/test.js
+          node --check cloud-psp-runner/server.js
       - name: Package webOS app
         run: |
           mkdir -p dist

@@ -24,6 +24,7 @@
         <input id="password" type="password" autocomplete="current-password" required>
         <label id="code-label" for="code" class="hidden">Authenticator or recovery code</label>
         <input id="code" class="hidden" autocomplete="one-time-code">
+        <p id="login-error" class="login-error" role="alert" aria-live="assertive"></p>
         <button id="login-button" type="submit">Sign in</button>
       </form>
       <p class="hint">Use the arrow keys to move focus and OK to select. Your credentials are not saved.</p>
@@ -49,7 +50,7 @@
         <input id="cloud-token" type="password" autocomplete="off">
         <button id="cloud-connect">Play in Cloud (PPSSPP)</button>
       </div>
-      <img id="cloud-frame" class="hidden" alt="Cloud PSP video stream">
+      <canvas id="cloud-frame" class="hidden" aria-label="Cloud PSP video stream"></canvas>
       <p id="cloud-status" role="status"></p>
     </section>
   </main>

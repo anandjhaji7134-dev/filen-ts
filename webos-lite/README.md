@@ -1,6 +1,6 @@
 # Filen Lite for webOS
 
-Filen Lite is a self-contained webOS web app for LG TVs. It uses the Filen v3 API directly and the browser's Web Crypto API; it does not bundle the desktop/web client, a JavaScript framework, or WebAssembly.
+Filen Lite is a self-contained webOS web app for LG TVs. It uses the Filen v3 API directly and the browser's Web Crypto API; it does not bundle the desktop/web client, a JavaScript framework, or WebAssembly. Sign-in and file operations require Web Crypto and network access to the Filen API. Login, CORS, and password-derivation failures are shown on the login screen.
 
 ## Features
 
@@ -12,7 +12,7 @@ Filen Lite is a self-contained webOS web app for LG TVs. It uses the Filen v3 AP
 
 Media playback depends on the TV's native Media Source Extensions and codec support. Unsupported formats are reported in the player. Filen Lite does not transcode media.
 
-To configure the optional PSP stream, follow [`cloud-psp-runner/README.md`](../cloud-psp-runner/README.md). Runner and Filen credentials are configured as GitHub Actions secrets; only Filen folder and file UUIDs are entered when dispatching a session.
+To configure the optional PSP stream, follow [`cloud-psp-runner/README.md`](../cloud-psp-runner/README.md). The TV streams only emulator frames and audio; game files stay on the ephemeral cloud runner. Runner and Filen credentials are configured as GitHub Actions secrets; only Filen folder and file UUIDs are entered when dispatching a session.
 
 ## Package
 
