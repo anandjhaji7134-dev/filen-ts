@@ -6,10 +6,13 @@ Filen Lite is a self-contained webOS web app for LG TVs. It uses the Filen v3 AP
 
 - Sign-in for Filen auth version 2 accounts, including authenticator/recovery codes.
 - Browse encrypted folders and file names, preview photos up to 48 MB, and stream audio/video one encrypted chunk at a time.
+- Select PSP `.iso`/`.cso` files to connect to the optional authenticated Cloud PPSSPP runner; emulation runs on the runner, not the TV.
 - Arrow-key focus navigation and LG Back (461), Escape, and Backspace handling.
 - Session credentials and decrypted keys stay in memory and are cleared on sign-out.
 
 Media playback depends on the TV's native Media Source Extensions and codec support. Unsupported formats are reported in the player. Filen Lite does not transcode media.
+
+To configure the optional PSP stream, follow [`cloud-psp-runner/README.md`](../cloud-psp-runner/README.md). Runner and Filen credentials are configured as GitHub Actions secrets; only Filen folder and file UUIDs are entered when dispatching a session.
 
 ## Package
 
