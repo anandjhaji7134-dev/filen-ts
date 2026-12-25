@@ -17,7 +17,7 @@
   var cloudAudioQueue = [];
   var cloudAudioOffset = 0;
   var cloudAudioBytes = 0;
-  var cloudImageUrl = null;
+  var cloudFrameSequence = 0;
   var cloudFile = null;
   var cloudLastInput = "";
   var cloudReady = false;
@@ -29,11 +29,12 @@
     signout: document.getElementById("signout"), form: document.getElementById("login-form"),
     email: document.getElementById("email"), password: document.getElementById("password"),
     code: document.getElementById("code"), codeLabel: document.getElementById("code-label"),
-    loginButton: document.getElementById("login-button")
+    loginButton: document.getElementById("login-button"), loginError: document.getElementById("login-error")
   };
   function byId(id) { return document.getElementById(id); }
   function show(node, yes) { node.className = yes ? node.className.replace(/\s*hidden\b/g, "") : (node.className.indexOf("hidden") < 0 ? node.className + " hidden" : node.className); }
   function message(text) { elements.status.textContent = text || ""; }
+  function loginError(text) { elements.loginError.textContent = text || ""; }
   function bytesToHex(bytes) {
     var out = "", i;
     for (i = 0; i < bytes.length; i++) { out += ("0" + bytes[i].toString(16)).slice(-2); }
@@ -106,6 +107,11 @@
           }
           return data.data;
         });
+      }).catch(function (error) {
+        if (error && error.name === "TypeError") {
+          throw new Error("Could not reach Filen. Check the TV's internet connection. The browser may also block requests from a file:// app (CORS).");
+        }
+        throw error;
       });
   }
   function signIn(twoFactor) {
@@ -113,9 +119,17 @@
     var rawPassword = elements.password.value;
     elements.loginButton.disabled = true;
     elements.loginButton.textContent = "Signing in...";
+    loginError("");
     message("");
+    if (!window.crypto || !window.crypto.subtle || !window.TextEncoder || !window.TextDecoder) {
+      loginError("Secure password derivation is unavailable in this TV browser. Update the TV software or use a supported browser.");
+      elements.loginButton.disabled = false;
+      elements.loginButton.textContent = "Sign in";
+      return Promise.resolve();
+    }
     return jsonRequest(API + "auth/info", "POST", { email: email }).then(function (info) {
       if (info.authVersion !== 2) { throw new Error("This lightweight app supports Filen auth version 2 accounts only."); }
+      if (typeof info.salt !== "string" || !info.salt) { throw new Error("Filen did not return the password salt required to sign in."); }
       return derive(rawPassword, info.salt, 200000, 64).then(function (derived) {
         var masterKey = bytesToHex(derived.subarray(0, 32));
         var passHex = bytesToHex(derived.subarray(32));
@@ -143,9 +157,9 @@
     }).catch(function (error) {
       if (/enter2fa|wrong2fa|two.factor|2fa|authenticator|verification code/i.test(error.message)) {
         show(elements.code, true); show(elements.codeLabel, true);
-        message(/wrong2fa/i.test(error.message) ? "That code was not accepted. Check it and try again." : "Enter your authenticator or recovery code, then sign in again.");
+        loginError(/wrong2fa/i.test(error.message) ? "That code was not accepted. Check it and try again." : "Enter your authenticator or recovery code, then sign in again.");
       } else {
-        message(error.message || "Sign in failed.");
+        loginError(error.message || "Sign in failed. Please try again.");
       }
     }).then(function () {
       elements.loginButton.disabled = false;
@@ -316,7 +330,7 @@
     }
     cloudAudioQueue.push(block);
     cloudAudioBytes += length;
-    while (cloudAudioBytes > 192000 && cloudAudioQueue.length > 1) {
+    while (cloudAudioBytes > 48000 && cloudAudioQueue.length > 1) {
       cloudAudioBytes -= cloudAudioQueue.shift().byteLength;
       cloudAudioOffset = 0;
     }
@@ -380,6 +394,24 @@
       cloudLastInput = value;
     }
   }
+  function drawCloudFrame(jpeg) {
+    var canvas = byId("cloud-frame"), context = canvas.getContext("2d");
+    var image = new Image(), sequence = ++cloudFrameSequence;
+    var url = URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
+    image.onload = function () {
+      if (sequence === cloudFrameSequence) {
+        if (canvas.width !== image.width || canvas.height !== image.height) {
+          canvas.width = image.width;
+          canvas.height = image.height;
+        }
+        context.imageSmoothingEnabled = true;
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      }
+      URL.revokeObjectURL(url);
+    };
+    image.onerror = function () { URL.revokeObjectURL(url); };
+    image.src = url;
+  }
   function connectCloud() {
     var url = byId("cloud-url").value.replace(/^\s+|\s+$/g, "");
     var token = byId("cloud-token").value.replace(/^\s+|\s+$/g, "");
@@ -439,9 +471,7 @@
       bytes = new Uint8Array(event.data);
       type = bytes[0];
       if (type === 1 && bytes.length > 1) {
-        if (cloudImageUrl) { URL.revokeObjectURL(cloudImageUrl); }
-        cloudImageUrl = URL.createObjectURL(new Blob([bytes.subarray(1)], { type: "image/jpeg" }));
-        byId("cloud-frame").src = cloudImageUrl;
+        drawCloudFrame(bytes.subarray(1));
       } else if (type === 2) {
         queueCloudAudio(bytes.subarray(1));
       }
@@ -455,8 +485,7 @@
       if (cloudPollTimer) { window.clearInterval(cloudPollTimer); cloudPollTimer = null; }
       byId("cloud-connect").disabled = false;
       releaseCloudAudio();
-      if (cloudImageUrl) { URL.revokeObjectURL(cloudImageUrl); cloudImageUrl = null; }
-      byId("cloud-frame").removeAttribute("src");
+      cloudFrameSequence += 1;
       if (cloudFile) {
         show(byId("cloud-setup"), true);
         show(byId("cloud-frame"), false);
@@ -474,8 +503,7 @@
     cloudReady = false;
     cloudFile = null;
     releaseCloudAudio();
-    if (cloudImageUrl) { URL.revokeObjectURL(cloudImageUrl); cloudImageUrl = null; }
-    byId("cloud-frame").removeAttribute("src");
+    cloudFrameSequence += 1;
     byId("cloud-token").value = "";
     show(byId("cloud-player"), false);
     show(elements.drive, true);
@@ -548,7 +576,7 @@
   elements.form.onsubmit = function (event) {
     event.preventDefault();
     var code = elements.code.className.indexOf("hidden") < 0 ? elements.code.value.replace(/\s/g, "") : "";
-    signIn(code);
+    return signIn(code);
   };
   byId("close-viewer").onclick = closeViewer;
   byId("cloud-connect").onclick = connectCloud;
@@ -582,8 +610,7 @@
     if (candidates.length) { event.preventDefault(); candidates[0].node.focus(); }
   });
   if (!window.crypto || !window.crypto.subtle || !window.fetch || !window.TextEncoder) {
-    message("This TV browser does not support the secure APIs required by Filen Lite.");
-    elements.loginButton.disabled = true;
+    loginError("Secure browser APIs are unavailable. Sign in may fail on this TV; check your network and browser support.");
   }
   elements.email.focus();
 }());

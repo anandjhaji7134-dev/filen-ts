@@ -58,7 +58,7 @@ jobs:
           sudo modprobe uinput
           test -c /dev/uinput
           sudo chmod a+rw /dev/uinput
-          Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >"$RUNNER_TEMP/xvfb.log" 2>&1 &
+          Xvfb :99 -screen 0 960x544x24 -nolisten tcp >"$RUNNER_TEMP/xvfb.log" 2>&1 &
           echo "$!" >"$RUNNER_TEMP/xvfb.pid"
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=psp_audio

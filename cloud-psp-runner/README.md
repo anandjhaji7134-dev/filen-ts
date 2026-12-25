@@ -1,6 +1,6 @@
 # On-demand Cloud PSP runner
 
-This workflow downloads one selected Filen ISO/CSO to an ephemeral GitHub-hosted runner, decrypts its Filen chunks there, launches PPSSPP under Xvfb, and sends 960x540 MJPEG frames plus 48 kHz stereo PCM over an authenticated WebSocket. A uinput virtual gamepad maps browser controls to SDL. The TV does no emulation.
+This workflow downloads one selected Filen ISO/CSO to an ephemeral GitHub-hosted runner, decrypts its Filen chunks there, launches PPSSPP under Xvfb at 960x544 (2x the PSP's 480x272 display size), and sends MJPEG frames plus 48 kHz stereo PCM over an authenticated WebSocket. PPSSPP uses auto-frameskip and native internal resolution. The server drops frames when the WebSocket has queued data, and the TV bounds its audio queue to reduce control and playback latency. A uinput virtual gamepad maps browser controls to SDL. The TV does no emulation or game-file caching.
 
 The session is an interactive GitHub Actions job, not an always-on server. It ends when the TV sends Back, after two minutes without an attached TV client, or at the workflow's six-hour job limit. The runner binds only to loopback; a Cloudflare named tunnel routes its configured hostname to `http://localhost:8080`.
 
